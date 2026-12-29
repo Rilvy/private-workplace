@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Private Workplace · Review a task</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e7edf0;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#142e41}main{max-width:780px;padding:clamp(19px,5vw,52px) 17px 36px;margin:auto}h1{font:500 clamp(36px,6vw,61px)/1.1 Georgia,serif;letter-spacing:-.035em;margin:10px 0 17px}main>p{max-width:62ch;color:#3e5e72;margin:0 0 27px}footer{font-size:14px;color:#486173;padding:19px 2px}.board{--surface:#f4f7f8;--ink:#152d40;--hint:#4f6575;--spot:#285e70;--tone:#dae9ed;background:var(--surface);color:var(--ink);border:1px solid #bbcad0;border-radius:20px;overflow:hidden;box-shadow:0 10px 32px #102a4009;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.board *{box-sizing:border-box}
+.board .ribbon{padding:19px 24px;display:flex;align-items:center;gap:10px;background:#162d40;color:#fff;flex-wrap:wrap}
+.board .ribbon strong{font-weight:550;letter-spacing:.02em;font-size:15px}
+.board .ribbon small{margin-left:auto;color:#d0dde4;font:13px/1.4 ui-monospace,monospace}
+.board section{padding:26px 26px 20px}
+.board h3{color:var(--ink);font:600 clamp(23px,4vw,33px)/1.25 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;letter-spacing:-.02em;margin:0 0 9px}
+.board p{font-size:15px;line-height:1.6;margin:0;color:var(--hint);max-width:64ch}
+.board .gauge{height:7px;background:#dce4e8;border-radius:9px;display:block;margin:20px 0 7px;position:relative}
+.board .gauge i{display:block;height:100%;background:var(--spot);width:0;border-radius:inherit;min-width:6px}
+.board .age{display:flex;align-items:center;gap:10px;justify-content:space-between;font-size:13px;color:var(--hint)}
+.board .age span:first-child{font-weight:600;color:var(--spot)}
+.board dl{display:flex;flex-wrap:wrap;gap:14px 26px;border-bottom:1px solid #cad6dc;padding-bottom:14px;margin:0 0 20px}
+.board dl div{flex:1 0 105px}
+.board dt{font-size:13px;color:var(--hint)}
+.board dd{font-size:16px;margin:4px 0 0;font-weight:600}
+.board .controls{display:flex;flex-wrap:wrap;gap:8px;background:#e8eef1;padding:18px 24px}
+.board button{min-height:42px;padding:8px 16px;cursor:pointer;color:#214659;border:1px solid #abbdc6;border-radius:10px;background:white;line-height:1.3;font:inherit;font-weight:550;font-size:14px}
+.board button[aria-pressed="true"]{background:#214659;color:#fff;border-color:#214659}
+.board button:hover{border-color:#356176;box-shadow:0 2px 6px #29434e20}
+.board button:focus-visible{outline:3px solid #b55723;outline-offset:3px}
+.board .controls button:last-child{background:none;border:0;text-decoration:underline;text-underline-offset:4px}
+.board[data-risk="true"]{--spot:#9a4b29}
+.board[data-risk="true"] h3{color:#8a3e1e}
+@media(max-width:530px){.board .ribbon,.board section,.board .controls{padding:18px}.board .ribbon small{margin-left:0}.board dl{gap:10px}.board dl div{flex-basis:42%}.board button{padding:8px 12px}.board .controls button{flex-grow:1}}
+</style></head>
+<body><main><h1>When is a task done?</h1><p>Follow one report from the bridge to the reviewer. Choose a scenario below to see which evidence changes the verdict. Each choice starts from the same synthetic report.</p><div class="board" id="board">
+  <div class="ribbon"><strong>Private Workplace</strong><small>Simulated task</small></div>
+  <section>
+    <dl>
+      <div><dt>Project</dt><dd>demo</dd></div><div><dt>Revision</dt><dd>02</dd></div>
+      <div><dt>Last report</dt><dd id="state"></dd></div><div><dt>Checks passed</dt><dd id="tests"></dd></div>
+    </dl>
+    <div aria-live="polite" aria-atomic="true"><h3 id="verdict"></h3><p id="finding"></p></div>
+    <div aria-hidden="true" class="gauge"><i id="bar"></i></div>
+    <div class="age"><span id="age"></span><span>Expires at 25 s</span></div>
+  </section>
+  <div class="controls" role="group" aria-label="Compare independent scenarios">
+    <button type="button" data-mode="time">Advance 25 s</button>
+    <button type="button" data-mode="fault">Storage fault</button>
+    <button type="button" data-mode="fail">Fail one check</button>
+    <button type="button" data-mode="wait">Pending approval</button>
+    <button type="button" data-mode="reset">Reset</button>
+  </div>
+  <noscript>Use a browser with JavaScript to try these scenarios.</noscript>
+</div>
+<footer>Rilvy · Not yet reviewed by a human · 暂未经过人工审阅<br>Offline example. No approval, device or live service is connected.</footer></main><script>(() => {
+'use strict'
+// Offline extraction of the Private Workplace task board. See PROVENANCE.md.
+const active = new Set(['starting', 'running', 'interrupting', 'awaiting_approval'])
+const terminal = new Set(['completed', 'failed', 'interrupted', 'recovery_required'])
+const hash = value => typeof value === 'string' && /^[a-f0-9]{24}$/.test(value)
+const natural = value => Number.isSafeInteger(value) && value >= 0
+const record = value => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+// An explicit offset keeps the same snapshot meaningful in different time zones.
+// Date.parse alone can silently normalize impossible days into the next month.
+const stamp = /^(\d{4}-\d\d-\d\d)T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/
+function timestamp(value) {
+  const match = typeof value === 'string' && stamp.exec(value)
+  if (!match) return NaN
+  const day = new Date(match[1] + 'T00:00:00Z')
+  if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== match[1]) return NaN
+  return Date.parse(value)
+}
+
+function fresh(state, now = Date.now()) {
+  if (!Number.isFinite(now)) return false
+  const age = now - timestamp(state?.saved_at)
+  return age >= -5000 && age < 25000
+}
+
+// Input is a decoded JSON snapshot. Pass the last successful return value as prev.
+// Build a new allowlisted tree so a bad row cannot partially update the baseline.
+function readBoard(input, prev) {
+  const { format, saved_at, degraded, rows } = input ?? {}
+  const saved = timestamp(saved_at)
+  if (!record(input) || format !== 'pw-tasks/1' || !Number.isFinite(saved) ||
+      typeof degraded !== 'boolean' || !Array.isArray(rows) || rows.length > 5000) {
+    throw new Error('Invalid task snapshot')
+  }
+  if (prev && timestamp(prev.saved_at) > saved) throw new Error('Older task snapshot')
+
+  const before = new Map((prev?.rows ?? []).map(row => [row.ref, row]))
+  const seen = new Set()
+  const clean = []
+  let pendingCount = 0
+  for (const row of rows) {
+    const { ref, turn, project, revision, status, updated, waiting, files, checks } = row ?? {}
+    if (!record(row) || !hash(ref) || !hash(turn) || !natural(revision) ||
+        typeof project !== 'string' || !/^[a-zA-Z0-9_-]{1,48}$/.test(project) ||
+        (!active.has(status) && !terminal.has(status)) || !Number.isFinite(timestamp(updated)) ||
+        !Array.isArray(waiting) || !natural(files) || !record(checks) ||
+        !natural(checks.passed) || !natural(checks.failed)) {
+      throw new Error('Invalid task row')
+    }
+    if (seen.has(ref)) throw new Error('Duplicate task reference')
+    seen.add(ref)
+    if (before.get(ref)?.revision > revision) throw new Error('Task revision rollback')
+
+    pendingCount += waiting.length
+    if (pendingCount > 100000) throw new Error('Too many pending references')
+    const ids = new Set()
+    for (const id of waiting) {
+      if (!hash(id)) throw new Error('Invalid pending reference')
+      ids.add(id)
+    }
+    clean.push(Object.freeze({
+      ref, turn, project, revision, status, updated,
+      waiting: Object.freeze([...ids]),
+      files,
+      checks: Object.freeze({ passed: checks.passed, failed: checks.failed })
+    }))
+  }
+  return Object.freeze({ format, saved_at, degraded, rows: Object.freeze(clean) })
+}
+
+function group(row) {
+  if (row.waiting.length) return 0
+  if (active.has(row.status)) return 1
+  return row.status === 'completed' ? 2 : 3
+}
+
+// Review is a display decision. There is deliberately no accepted state.
+function reviewState(board, row, now = Date.now()) {
+  if (!fresh(board, now) || !board.rows?.includes(row)) return 'stale'
+  if (board.degraded) return 'degraded'
+  if (row.waiting.length || row.status === 'awaiting_approval') return 'awaiting_approval'
+  if (active.has(row.status)) return 'in_progress'
+  if (row.status !== 'completed') return 'exception'
+  return row.checks.failed ? 'checks_failed' : 'needs_review'
+}
+
+// Both inputs are readBoard outputs. Events describe differences only.
+// An approval key identifies pending work. It carries no authority to act.
+function changes(current, previous, now = Date.now()) {
+  if (!fresh(current, now) || !fresh(previous, now) || current.degraded || previous.degraded ||
+      timestamp(current.saved_at) < timestamp(previous.saved_at)) return []
+
+  const before = new Map(previous.rows.map(row => [row.ref, row]))
+  const emitted = new Set()
+  const events = []
+  for (const row of current.rows) {
+    const old = before.get(row.ref)
+    if (old?.revision > row.revision) return []
+    const pending = new Set(old?.waiting)
+    for (const id of row.waiting) {
+      if (!pending.has(id) && !emitted.has(id)) {
+        events.push({ key: id, kind: 'approval' })
+        emitted.add(id)
+      }
+    }
+    if (row.waiting.length || !terminal.has(row.status)) continue
+    if (!old || old.turn !== row.turn || old.status !== row.status || old.waiting.length) {
+      events.push({ key: [row.ref, row.turn, row.status].join('-'), kind: 'result' })
+    }
+  }
+  return events
+}
+
+const fixture = {"format":"pw-tasks/1","saved_at":"2026-01-01T00:00:10.000Z","degraded":false,"rows":[{"ref":"111111111111111111111111","turn":"222222222222222222222222","project":"demo","revision":2,"status":"completed","updated":"2026-01-01T00:00:09.000Z","waiting":[],"checks":{"passed":2,"failed":0},"files":1}]}
+const words = {"app":"Private Workplace","badge":"Simulated task","task":"Project","revision":"Revision","outcome":"Last report","checks":"Checks passed","expiry":"Expires at 25 s","states":"Compare independent scenarios","advance":"Advance 25 s","fault":"Storage fault","failure":"Fail one check","approval":"Pending approval","reset":"Reset","noscript":"Use a browser with JavaScript to try these scenarios.","age":"Snapshot age · ","completed":"Completed","awaiting_approval":"Waiting","needs_review_title":"Ready for human review","needs_review_text":"The agent finished and both checks passed. A reviewer still has to inspect the result.","stale_title":"The report has expired","stale_text":"The last report still says completed. Get a fresh snapshot before relying on it.","degraded_title":"Storage is uncertain","degraded_text":"This report is recent, but the bridge cannot verify that it saved the result. Wait for the store to recover.","checks_failed_title":"A check failed","checks_failed_text":"Execution ended. Inspect the failed check before accepting this output.","awaiting_approval_title":"A decision is pending","awaiting_approval_text":"One request is waiting for a decision. This read-only view cannot grant permission."}
+const root = document.getElementById('board')
+const part = name => root.querySelector('#' + name)
+function display(mode) {
+  // Each choice is an independent counterfactual. Never change the baseline.
+  const sample = JSON.parse(JSON.stringify(fixture))
+  if (mode === 'fault') sample.degraded = true
+  if (mode === 'fail') sample.rows[0].checks = {passed: 1, failed: 1}
+  if (mode === 'wait') {
+    sample.rows[0].status = 'awaiting_approval'
+    sample.rows[0].waiting = ['3'.repeat(24)]
+    sample.rows[0].checks = {passed: 0, failed: 0}
+  }
+  const board = readBoard(sample)
+  const row = board.rows[0]
+  const age = mode === 'time' ? 25 : 0
+  const verdict = reviewState(board, row, Date.parse(board.saved_at) + 1000 * age)
+  root.dataset.risk = String(['stale', 'degraded', 'checks_failed'].includes(verdict))
+  root.dataset.verdict = verdict
+  part('state').textContent = words[row.status]
+  part('tests').textContent = row.checks.passed + ' / ' + (row.checks.passed + row.checks.failed)
+  part('verdict').textContent = words[verdict + '_title']
+  part('finding').textContent = words[verdict + '_text']
+  part('bar').style.width = (age * 4) + '%'
+  part('age').textContent = words.age + age + ' s'
+  for (const button of root.querySelectorAll('button')) {
+    if (button.dataset.mode !== 'reset') button.setAttribute('aria-pressed', String(button.dataset.mode === mode))
+  }
+}
+for (const button of root.querySelectorAll('button')) button.addEventListener('click', () => display(button.dataset.mode))
+display('reset')
+
+})()</script></body></html>
